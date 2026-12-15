@@ -119,8 +119,13 @@ jobs:
           envs: SMTP_USERNAME,SMTP_PASSWORD,NOTIFY_EMAIL,EC2_HOST,IMAGE_URI
           script: |
             python3 - << 'EOF'
-            import os, smtplib
+            import os, socket, smtplib
             from email.message import EmailMessage
+
+            orig_getaddrinfo = socket.getaddrinfo
+            def ipv4_only(host, port, family=0, type=0, proto=0, flags=0):
+                return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+            socket.getaddrinfo = ipv4_only
 
             msg = EmailMessage()
             msg["Subject"] = "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
@@ -161,8 +166,13 @@ jobs:
           envs: SMTP_USERNAME,SMTP_PASSWORD,NOTIFY_EMAIL
           script: |
             python3 - << 'EOF'
-            import os, smtplib
+            import os, socket, smtplib
             from email.message import EmailMessage
+
+            orig_getaddrinfo = socket.getaddrinfo
+            def ipv4_only(host, port, family=0, type=0, proto=0, flags=0):
+                return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+            socket.getaddrinfo = ipv4_only
 
             msg = EmailMessage()
             msg["Subject"] = "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
