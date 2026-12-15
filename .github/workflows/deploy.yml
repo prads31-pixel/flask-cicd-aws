@@ -103,7 +103,7 @@ jobs:
             echo "stage=Setup / Dependency Installation" >> $GITHUB_OUTPUT
           fi
 
-      # 7a. Custom Success Email
+        # 7a. Custom Success Email
       - name: Send Success Email
         if: success()
         env:
@@ -113,8 +113,14 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
           python3 - << 'EOF'
-          import os, smtplib
+          import os, socket, smtplib
           from email.message import EmailMessage
+
+          # Force IPv4 resolution (GitHub Actions runners lack outbound IPv6)
+          orig_getaddrinfo = socket.getaddrinfo
+          def ipv4_only(host, port, family=0, type=0, proto=0, flags=0):
+              return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+          socket.getaddrinfo = ipv4_only
 
           msg = EmailMessage()
           msg["Subject"] = "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
@@ -131,10 +137,7 @@ jobs:
           - Pipeline Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           """)
 
-          with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
-              server.ehlo()
-              server.starttls()
-              server.ehlo()
+          with smtplib.SMTP_SSL("gmail.com", 465, timeout=20) as server:
               server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
               server.send_message(msg)
           print("Success email sent successfully!")
@@ -149,8 +152,14 @@ jobs:
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
         run: |
           python3 - << 'EOF'
-          import os, smtplib
+          import os, socket, smtplib
           from email.message import EmailMessage
+
+          # Force IPv4 resolution (GitHub Actions runners lack outbound IPv6)
+          orig_getaddrinfo = socket.getaddrinfo
+          def ipv4_only(host, port, family=0, type=0, proto=0, flags=0):
+              return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+          socket.getaddrinfo = ipv4_only
 
           msg = EmailMessage()
           msg["Subject"] = "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
@@ -165,10 +174,7 @@ jobs:
           - Pipeline Logs URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           """)
 
-          with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
-              server.ehlo()
-              server.starttls()
-              server.ehlo()
+          with smtplib.SMTP_SSL("gmail.com", 465, timeout=20) as server:
               server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
               server.send_message(msg)
           print("Failure email sent successfully!")
