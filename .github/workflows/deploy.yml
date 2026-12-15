@@ -62,7 +62,7 @@ jobs:
         id: push
         run: docker push $IMAGE_URI
 
-      # 6. Deploy to EC2 & Health Check Gate
+            # 6. Deploy to EC2 & Health Check Gate
       - name: Deploy to EC2 via SSH
         id: deploy
         uses: appleboy/ssh-action@v1.0.3
@@ -77,14 +77,14 @@ jobs:
             docker stop ${{ env.CONTAINER_NAME }} || true
             docker rm ${{ env.CONTAINER_NAME }} || true
             docker run -d --name ${{ env.CONTAINER_NAME }} --restart unless-stopped \
-              -p 8000:8000 \
+              -p 8080:8080 \
               -e MONGO_URI="${{ secrets.MONGO_URI }}" \
               -e SECRET_KEY="${{ secrets.SECRET_KEY }}" \
               ${{ env.IMAGE_URI }}
             
-            # Deploy-verification gate on port 8000
+            # Deploy-verification gate on port 8080
             sleep 5
-            curl -f http://localhost:8000/health || (echo "Health check failed!" && exit 1)
+            curl -f http://localhost:8080/health || (echo "Health check failed!" && exit 1)
 
       # Identify Failed Stage for Custom Failure Email
       - name: Identify Failed Stage
@@ -106,44 +106,68 @@ jobs:
       # 7a. Custom Success Email
       - name: Send Success Email
         if: success()
-        uses: dawidd6/action-send-mail@v3
-        with:
-          server_address: gmail.com
-          server_port: 587
-          secure: false
-          username: ${{ secrets.SMTP_USERNAME }}
-          password: ${{ secrets.SMTP_PASSWORD }}
-          subject: "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
-          to: ${{ secrets.NOTIFY_EMAIL }}
-          from: "CI/CD Pipeline <${{ secrets.SMTP_USERNAME }}>"
-          body: |
-            Deployment of Student Registration System to EC2 succeeded!
+        env:
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          python3 -c '
+          import os, smtplib
+          from email.message import EmailMessage
 
-            - Repository: ${{ github.repository }}
-            - Branch: ${{ github.ref_name }}
-            - Commit SHA: ${{ github.sha }}
-            - Docker Image Tag: ${{ env.IMAGE_URI }}
-            - Target EC2 Instance: ${{ secrets.EC2_HOST }}
-            - Pipeline Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          msg = EmailMessage()
+          msg["Subject"] = "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
+          msg["From"] = os.environ["SMTP_USERNAME"]
+          msg["To"] = os.environ["NOTIFY_EMAIL"]
+          msg.set_content("""Deployment of Student Registration System to EC2 succeeded!
+
+          - Repository: ${{ github.repository }}
+          - Branch: ${{ github.ref_name }}
+          - Commit SHA: ${{ github.sha }}
+          - Docker Image Tag: ${{ env.IMAGE_URI }}
+          - Target EC2 Instance: """ + os.environ["EC2_HOST"] + """
+          - Live App URL: http://""" + os.environ["EC2_HOST"] + """:8080
+          - Pipeline Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          """)
+
+          with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
+              server.ehlo()
+              server.starttls()
+              server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
+              server.send_message(msg)
+          print("Success email sent!")
+          '
 
       # 7b. Custom Failure Email
       - name: Send Failure Email
         if: failure()
-        uses: dawidd6/action-send-mail@v3
-        with:
-          server_address: gmail.com
-          server_port: 587
-          secure: false
-          username: ${{ secrets.SMTP_USERNAME }}
-          password: ${{ secrets.SMTP_PASSWORD }}
-          subject: "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
-          to: ${{ secrets.NOTIFY_EMAIL }}
-          from: "CI/CD Pipeline <${{ secrets.SMTP_USERNAME }}>"
-          body: |
-            The CI/CD pipeline failed and deployment was halted.
+        env:
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+        run: |
+          python3 -c '
+          import os, smtplib
+          from email.message import EmailMessage
 
-            - Failed Stage: ${{ steps.tracker.outputs.stage }}
-            - Repository: ${{ github.repository }}
-            - Branch: ${{ github.ref_name }}
-            - Commit SHA: ${{ github.sha }}
-            - Pipeline Logs URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          msg = EmailMessage()
+          msg["Subject"] = "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
+          msg["From"] = os.environ["SMTP_USERNAME"]
+          msg["To"] = os.environ["NOTIFY_EMAIL"]
+          msg.set_content("""The CI/CD pipeline failed and deployment was halted.
+
+          - Failed Stage: ${{ steps.tracker.outputs.stage }}
+          - Repository: ${{ github.repository }}
+          - Branch: ${{ github.ref_name }}
+          - Commit SHA: ${{ github.sha }}
+          - Pipeline Logs URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          """)
+
+          with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
+              server.ehlo()
+              server.starttls()
+              server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
+              server.send_message(msg)
+          print("Failure email sent!")
+          '
