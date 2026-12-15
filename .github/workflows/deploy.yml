@@ -112,7 +112,7 @@ jobs:
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
           EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
-          python3 -c '
+          python3 - << 'EOF'
           import os, smtplib
           from email.message import EmailMessage
 
@@ -134,10 +134,11 @@ jobs:
           with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
               server.ehlo()
               server.starttls()
+              server.ehlo()
               server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
               server.send_message(msg)
-          print("Success email sent!")
-          '
+          print("Success email sent successfully!")
+          EOF
 
       # 7b. Custom Failure Email
       - name: Send Failure Email
@@ -147,7 +148,7 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
         run: |
-          python3 -c '
+          python3 - << 'EOF'
           import os, smtplib
           from email.message import EmailMessage
 
@@ -167,7 +168,8 @@ jobs:
           with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
               server.ehlo()
               server.starttls()
+              server.ehlo()
               server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
               server.send_message(msg)
-          print("Failure email sent!")
-          '
+          print("Failure email sent successfully!")
+          EOF
