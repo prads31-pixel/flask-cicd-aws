@@ -1,0 +1,149 @@
+name: CI/CD Pipeline - Flask MongoDB App to AWS EC2
+
+on:
+  push:
+    branches: [ "main" ]
+
+env:
+  AWS_REGION: ap-south-1          # Mumbai region (update if using a different AWS region)
+  ECR_REPOSITORY: flask-cicd-aws  # Must match your Amazon ECR repository name
+  CONTAINER_NAME: flask-student-app
+
+jobs:
+  cicd-pipeline:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout
+      - name: Checkout Code
+        id: checkout
+        uses: actions/checkout@v4
+
+      # 2. Install Dependencies
+      - name: Set up Python & Install Dependencies
+        id: install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # 3. Test (Gates Build & Deploy)
+      - name: Run Pytest Suite
+        id: test
+        env:
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+        run: pytest -v
+
+      # Authenticate to AWS & ECR
+      - name: Configure AWS Credentials
+        id: aws-creds
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 4. Build Docker Image (Tagged with Git Commit SHA)
+      - name: Build Docker Image
+        id: build
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
+          echo "IMAGE_URI=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_ENV
+
+      # 5. Push to Amazon ECR
+      - name: Push Image to Amazon ECR
+        id: push
+        run: docker push $IMAGE_URI
+
+      # 6. Deploy to EC2 & Health Check Gate
+      - name: Deploy to EC2 via SSH
+        id: deploy
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${{ steps.login-ecr.outputs.registry }}
+            docker pull ${{ env.IMAGE_URI }}
+            docker stop ${{ env.CONTAINER_NAME }} || true
+            docker rm ${{ env.CONTAINER_NAME }} || true
+            docker run -d --name ${{ env.CONTAINER_NAME }} --restart unless-stopped \
+              -p 8000:8000 \
+              -e MONGO_URI="${{ secrets.MONGO_URI }}" \
+              -e SECRET_KEY="${{ secrets.SECRET_KEY }}" \
+              ${{ env.IMAGE_URI }}
+            
+            # Deploy-verification gate on port 8000
+            sleep 5
+            curl -f http://localhost:8000/health || (echo "Health check failed!" && exit 1)
+
+      # Identify Failed Stage for Custom Failure Email
+      - name: Identify Failed Stage
+        id: tracker
+        if: failure()
+        run: |
+          if [ "${{ steps.test.outcome }}" == "failure" ]; then
+            echo "stage=Test (pytest)" >> $GITHUB_OUTPUT
+          elif [ "${{ steps.build.outcome }}" == "failure" ]; then
+            echo "stage=Build (Docker)" >> $GITHUB_OUTPUT
+          elif [ "${{ steps.push.outcome }}" == "failure" ]; then
+            echo "stage=Push to ECR" >> $GITHUB_OUTPUT
+          elif [ "${{ steps.deploy.outcome }}" == "failure" ]; then
+            echo "stage=Deploy to EC2 / Health Check" >> $GITHUB_OUTPUT
+          else
+            echo "stage=Setup / Dependency Installation" >> $GITHUB_OUTPUT
+          fi
+
+      # 7a. Custom Success Email
+      - name: Send Success Email
+        if: success()
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
+          to: ${{ secrets.NOTIFY_EMAIL }}
+          from: "CI/CD Pipeline <${{ secrets.SMTP_USERNAME }}>"
+          body: |
+            Deployment of Student Registration System to EC2 succeeded!
+
+            - Repository: ${{ github.repository }}
+            - Branch: ${{ github.ref_name }}
+            - Commit SHA: ${{ github.sha }}
+            - Docker Image Tag: ${{ env.IMAGE_URI }}
+            - Target EC2 Instance: ${{ secrets.EC2_HOST }}
+            - Pipeline Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      # 7b. Custom Failure Email
+      - name: Send Failure Email
+        if: failure()
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
+          to: ${{ secrets.NOTIFY_EMAIL }}
+          from: "CI/CD Pipeline <${{ secrets.SMTP_USERNAME }}>"
+          body: |
+            The CI/CD pipeline failed and deployment was halted.
+
+            - Failed Stage: ${{ steps.tracker.outputs.stage }}
+            - Repository: ${{ github.repository }}
+            - Branch: ${{ github.ref_name }}
+            - Commit SHA: ${{ github.sha }}
+            - Pipeline Logs URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -132,3 +132,32 @@ MIT License
 
 
 
+---
+
+## CI/CD Pipeline & AWS Deployment Documentation
+
+### 1. Prerequisites & AWS Setup
+
+#### A. Amazon ECR Repository
+1. Open the **Amazon ECR** console in `ap-south-1` (Mumbai).
+2. Create a private repository named **`flask-cicd-aws`**.
+3. Note the repository URI (`<aws_account_id>about:sanitized`).
+
+#### B. IAM Permissions
+1. **EC2 Instance Role (`EC2-ECR-Pull-Role`):**
+   * Create an IAM Role for EC2 with the **`AmazonEC2ContainerRegistryReadOnly`** managed policy attached.
+   * Attach this role to the target EC2 instance so it can pull images from ECR without storing AWS credentials on the host.
+2. **CI/CD Pipeline IAM User (`github-actions-ecr-user`):**
+   * Create a dedicated IAM user for GitHub Actions with **`AmazonEC2ContainerRegistryPowerUser`** permissions to authenticate and push Docker images to ECR.
+   * Generate an Access Key ID and Secret Access Key for GitHub Secrets.
+
+#### C. Amazon EC2 Setup
+1. Launch an **Ubuntu 24.04 LTS** EC2 instance (`t2.micro` or `t3.micro`) with the **`EC2-ECR-Pull-Role`** instance profile attached.
+2. **Security Group Inbound Rules:**
+   * **TCP Port 22 (SSH):** Allows GitHub Actions to connect and run deployment commands.
+   * **TCP Port 8000 (Custom TCP):** Exposes the Flask Student Registration application.
+3. **Server Preparation (run once via SSH):**
+   ```bash
+   sudo apt update && sudo apt install -y docker.io awscli curl
+   sudo systemctl enable --now docker
+   sudo usermod -aG docker ubuntu
