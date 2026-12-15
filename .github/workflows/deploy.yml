@@ -103,79 +103,76 @@ jobs:
             echo "stage=Setup / Dependency Installation" >> $GITHUB_OUTPUT
           fi
 
-        # 7a. Custom Success Email
+        # 7a. Custom Success Email (Sent via EC2 outbound SMTP)
       - name: Send Success Email
         if: success()
-        env:
-          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-        run: |
-          python3 - << 'EOF'
-          import os, socket, smtplib
-          from email.message import EmailMessage
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: SMTP_USERNAME,SMTP_PASSWORD,NOTIFY_EMAIL,EC2_HOST,IMAGE_URI
+          script: |
+            python3 - << 'EOF'
+            import os, smtplib
+            from email.message import EmailMessage
 
-          # Force IPv4 resolution (GitHub Actions runners lack outbound IPv6)
-          orig_getaddrinfo = socket.getaddrinfo
-          def ipv4_only(host, port, family=0, type=0, proto=0, flags=0):
-              return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
-          socket.getaddrinfo = ipv4_only
+            msg = EmailMessage()
+            msg["Subject"] = "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
+            msg["From"] = os.environ["SMTP_USERNAME"]
+            msg["To"] = os.environ["NOTIFY_EMAIL"]
+            msg.set_content("""Deployment of Student Registration System to EC2 succeeded!
 
-          msg = EmailMessage()
-          msg["Subject"] = "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
-          msg["From"] = os.environ["SMTP_USERNAME"]
-          msg["To"] = os.environ["NOTIFY_EMAIL"]
-          msg.set_content("""Deployment of Student Registration System to EC2 succeeded!
+            - Repository: ${{ github.repository }}
+            - Branch: ${{ github.ref_name }}
+            - Commit SHA: ${{ github.sha }}
+            - Docker Image Tag: """ + os.environ["IMAGE_URI"] + """
+            - Target EC2 Instance: """ + os.environ["EC2_HOST"] + """
+            - Live App URL: http://""" + os.environ["EC2_HOST"] + """:8080
+            - Pipeline Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            """)
 
-          - Repository: ${{ github.repository }}
-          - Branch: ${{ github.ref_name }}
-          - Commit SHA: ${{ github.sha }}
-          - Docker Image Tag: ${{ env.IMAGE_URI }}
-          - Target EC2 Instance: """ + os.environ["EC2_HOST"] + """
-          - Live App URL: http://""" + os.environ["EC2_HOST"] + """:8080
-          - Pipeline Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          """)
+            with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
+                server.send_message(msg)
+            print("Success email sent via EC2!")
+            EOF
 
-          with smtplib.SMTP_SSL("gmail.com", 465, timeout=20) as server:
-              server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
-              server.send_message(msg)
-          print("Success email sent successfully!")
-          EOF
-
-      # 7b. Custom Failure Email
+      # 7b. Custom Failure Email (Sent via EC2 outbound SMTP)
       - name: Send Failure Email
         if: failure()
-        env:
-          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
-        run: |
-          python3 - << 'EOF'
-          import os, socket, smtplib
-          from email.message import EmailMessage
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: SMTP_USERNAME,SMTP_PASSWORD,NOTIFY_EMAIL
+          script: |
+            python3 - << 'EOF'
+            import os, smtplib
+            from email.message import EmailMessage
 
-          # Force IPv4 resolution (GitHub Actions runners lack outbound IPv6)
-          orig_getaddrinfo = socket.getaddrinfo
-          def ipv4_only(host, port, family=0, type=0, proto=0, flags=0):
-              return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
-          socket.getaddrinfo = ipv4_only
+            msg = EmailMessage()
+            msg["Subject"] = "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
+            msg["From"] = os.environ["SMTP_USERNAME"]
+            msg["To"] = os.environ["NOTIFY_EMAIL"]
+            msg.set_content("""The CI/CD pipeline failed and deployment was halted.
 
-          msg = EmailMessage()
-          msg["Subject"] = "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
-          msg["From"] = os.environ["SMTP_USERNAME"]
-          msg["To"] = os.environ["NOTIFY_EMAIL"]
-          msg.set_content("""The CI/CD pipeline failed and deployment was halted.
+            - Failed Stage: ${{ steps.tracker.outputs.stage }}
+            - Repository: ${{ github.repository }}
+            - Branch: ${{ github.ref_name }}
+            - Commit SHA: ${{ github.sha }}
+            - Pipeline Logs URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            """)
 
-          - Failed Stage: ${{ steps.tracker.outputs.stage }}
-          - Repository: ${{ github.repository }}
-          - Branch: ${{ github.ref_name }}
-          - Commit SHA: ${{ github.sha }}
-          - Pipeline Logs URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          """)
-
-          with smtplib.SMTP_SSL("gmail.com", 465, timeout=20) as server:
-              server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
-              server.send_message(msg)
-          print("Failure email sent successfully!")
-          EOF
+            with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
+                server.send_message(msg)
+            print("Failure email sent via EC2!")
+            EOF
