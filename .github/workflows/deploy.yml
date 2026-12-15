@@ -110,7 +110,7 @@ jobs:
         with:
           server_address: gmail.com
           server_port: 587
-          secure: true
+          secure: false
           username: ${{ secrets.SMTP_USERNAME }}
           password: ${{ secrets.SMTP_PASSWORD }}
           subject: "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
@@ -133,7 +133,7 @@ jobs:
         with:
           server_address: gmail.com
           server_port: 587
-          secure: true
+          secure: false
           username: ${{ secrets.SMTP_USERNAME }}
           password: ${{ secrets.SMTP_PASSWORD }}
           subject: "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
