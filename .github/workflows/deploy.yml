@@ -86,7 +86,7 @@ jobs:
             sleep 5
             curl -f http://localhost:8080/health || (echo "Health check failed!" && exit 1)
 
-      # Identify Failed Stage for Custom Failure Email
+       # Identify Failed Stage for Custom Failure Email
       - name: Identify Failed Stage
         id: tracker
         if: failure()
