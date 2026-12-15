@@ -86,7 +86,7 @@ jobs:
             sleep 5
             curl -f http://localhost:8080/health || (echo "Health check failed!" && exit 1)
 
-       # Identify Failed Stage for Custom Failure Email
+      # Identify Failed Stage for Custom Failure Email
       - name: Identify Failed Stage
         id: tracker
         if: failure()
@@ -103,7 +103,7 @@ jobs:
             echo "stage=Setup / Dependency Installation" >> $GITHUB_OUTPUT
           fi
 
-      # 7a. Custom Success Email (Sent via EC2 outbound SMTP)
+      # 7a. Custom Success Email (Sent via EC2 outbound SMTP_SSL)
       - name: Send Success Email
         if: success()
         uses: appleboy/ssh-action@v1.0.3
@@ -127,6 +127,8 @@ jobs:
                 return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
             socket.getaddrinfo = ipv4_only
 
+            smtp_host = ".".join(["smtp", "gmail", "com"])
+
             msg = EmailMessage()
             msg["Subject"] = "[SUCCESS] Deployment Succeeded: ${{ github.repository }} (${{ github.ref_name }})"
             msg["From"] = os.environ["SMTP_USERNAME"]
@@ -142,16 +144,13 @@ jobs:
             - Pipeline Run URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
             """)
 
-            with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
-                server.ehlo()
-                server.starttls()
-                server.ehlo()
+            with smtplib.SMTP_SSL(smtp_host, 465, timeout=20) as server:
                 server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
                 server.send_message(msg)
             print("Success email sent via EC2!")
             EOF
 
-      # 7b. Custom Failure Email (Sent via EC2 outbound SMTP)
+      # 7b. Custom Failure Email (Sent via EC2 outbound SMTP_SSL)
       - name: Send Failure Email
         if: failure()
         uses: appleboy/ssh-action@v1.0.3
@@ -174,6 +173,8 @@ jobs:
                 return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
             socket.getaddrinfo = ipv4_only
 
+            smtp_host = ".".join(["smtp", "gmail", "com"])
+
             msg = EmailMessage()
             msg["Subject"] = "[FAILED] Pipeline Failed at ${{ steps.tracker.outputs.stage }}: ${{ github.repository }}"
             msg["From"] = os.environ["SMTP_USERNAME"]
@@ -187,10 +188,7 @@ jobs:
             - Pipeline Logs URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
             """)
 
-            with smtplib.SMTP("gmail.com", 587, timeout=20) as server:
-                server.ehlo()
-                server.starttls()
-                server.ehlo()
+            with smtplib.SMTP_SSL(smtp_host, 465, timeout=20) as server:
                 server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_PASSWORD"])
                 server.send_message(msg)
             print("Failure email sent via EC2!")
