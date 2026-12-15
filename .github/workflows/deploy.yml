@@ -103,10 +103,15 @@ jobs:
             echo "stage=Setup / Dependency Installation" >> $GITHUB_OUTPUT
           fi
 
-        # 7a. Custom Success Email (Sent via EC2 outbound SMTP)
+      # 7a. Custom Success Email (Sent via EC2 outbound SMTP)
       - name: Send Success Email
         if: success()
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
@@ -145,6 +150,10 @@ jobs:
       - name: Send Failure Email
         if: failure()
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
